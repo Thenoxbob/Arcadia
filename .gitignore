@@ -1,0 +1,6 @@
+arcadia_modelisation.md
+.vscode/
+.idea/
+*.log
+Thumbs.db
+.DS_Store
