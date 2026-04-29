@@ -8,7 +8,7 @@ if (!isset($_SESSION['id_client'])) {
 }
 
 $stmt = $pdo->prepare("
-    SELECT s.*, p.nom_pack
+    SELECT s.*, p.nom_pack, p.cpu_vcores, p.ram_go, p.stockage_go, p.joueurs_recommandes
     FROM serveur s
     JOIN pack p ON p.id_pack = s.id_pack
     WHERE s.id_client = :id
@@ -16,6 +16,12 @@ $stmt = $pdo->prepare("
 ");
 $stmt->execute([':id' => $_SESSION['id_client']]);
 $serveurs = $stmt->fetchAll();
+
+$serveur_actif = null;
+foreach ($serveurs as $s) {
+    if ($s['statut_serveur'] === 'actif') { $serveur_actif = $s; break; }
+}
+if (!$serveur_actif && !empty($serveurs)) $serveur_actif = $serveurs[0];
 
 $body_class = 'hebergeur-page';
 ?>
@@ -32,9 +38,9 @@ $body_class = 'hebergeur-page';
         <div class="dashboard-header">
             <h2>Mes serveurs Minecraft</h2>
             <div class="dashboard-actions">
-                <button class="btn-start">Start</button>
-                <button class="btn-restart">Restart</button>
-                <button class="btn-stop">Stop</button>
+                <button class="btn-start" onclick="serverAction('start')">Start</button>
+                <button class="btn-restart" onclick="serverAction('restart')">Restart</button>
+                <button class="btn-stop" onclick="serverAction('stop')">Stop</button>
             </div>
         </div>
 
@@ -56,7 +62,7 @@ $body_class = 'hebergeur-page';
                     <i class="fa-solid fa-wifi"></i>
                     <div class="stat-info">
                         <span class="stat-label">Address</span>
-                        <span class="stat-value" id="server-address">—</span>
+                        <span class="stat-value" id="server-address">Chargement...</span>
                     </div>
                 </div>
                 <div class="stat-card">
@@ -116,6 +122,21 @@ $body_class = 'hebergeur-page';
                 <div class="chart-body"><canvas id="networkChart"></canvas></div>
             </div>
         </div>
+
+        <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+        <script>
+            window.SERVER_DATA = <?= json_encode([
+                'nom_serveur'         => $serveur_actif['nom_serveur'] ?? 'serveur',
+                'nom_pack'            => $serveur_actif['nom_pack']    ?? 'Pack',
+                'cpu_vcores'          => (int)($serveur_actif['cpu_vcores']  ?? 2),
+                'ram_go'              => (int)($serveur_actif['ram_go']      ?? 4),
+                'stockage_go'         => (int)($serveur_actif['stockage_go'] ?? 20),
+                'joueurs_recommandes' => (int)($serveur_actif['joueurs_recommandes'] ?? 5),
+                'adresse_ip'          => $serveur_actif['adresse_ip'] ?? '',
+                'statut'              => $serveur_actif['statut_serveur'] ?? 'actif',
+            ], JSON_UNESCAPED_UNICODE) ?>;
+        </script>
+        <script src="dashboard.js"></script>
     <?php endif; ?>
 </main>
 <?php include 'footer.php'; ?>
