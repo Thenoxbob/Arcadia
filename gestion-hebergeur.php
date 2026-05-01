@@ -136,7 +136,7 @@ $body_class = 'hebergeur-page';
                 'statut'              => $serveur_actif['statut_serveur'] ?? 'actif',
             ], JSON_UNESCAPED_UNICODE) ?>;
         </script>
-        <script src="dashboard.js"></script>
+        <script src="dashboard.js?v=<?= filemtime(__DIR__ . '/dashboard.js') ?>"></script>
     <?php endif; ?>
 </main>
 <?php include 'footer.php'; ?>

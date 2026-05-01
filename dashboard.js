@@ -18,6 +18,7 @@ function pickIp() {
     if (PACK.adresse_ip && PACK.adresse_ip.trim() !== '') return PACK.adresse_ip;
     let seed = 0;
     for (const ch of PACK.nom_serveur) seed = (seed * 31 + ch.charCodeAt(0)) >>> 0;
+    const a = 51 + (seed % 50);
     const b = (seed >> 4) % 256;
     const c = (seed >> 8) % 256;
     return `192.168.${b}.${c}`;
@@ -89,6 +90,50 @@ const networkChart = new Chart(document.getElementById('networkChart').getContex
     },
     options: baseOptions,
 });
+
+const STORAGE_KEY  = `arcadia_sim_${PACK.nom_serveur}`;
+const LOG_KEY      = `arcadia_log_${PACK.nom_serveur}`;
+const MAX_LOG_LINES = 80;
+const BOOT_LINE_MS  = 350;
+
+function saveState() {
+    try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            phase:     state.phase,
+            startedAt: state.startedAt,
+            uptime:    state.uptime,
+            cpu:       state.cpu,
+            memMib:    state.memMib,
+            diskMib:   state.diskMib,
+            netUp:     state.netUp,
+            netDown:   state.netDown,
+            players:   state.players,
+            bootStep:  state.bootStep,
+            history:   history,
+            savedAt:   Date.now(),
+        }));
+    } catch (e) {}
+}
+function clearSavedState() {
+    try { localStorage.removeItem(STORAGE_KEY); localStorage.removeItem(LOG_KEY); } catch (e) {}
+}
+function saveLog() {
+    const out = document.getElementById('console-output');
+    if (!out) return;
+    const lines = Array.from(out.children).slice(-MAX_LOG_LINES).map(c => c.outerHTML);
+    try { localStorage.setItem(LOG_KEY, JSON.stringify(lines)); } catch (e) {}
+}
+function loadLog() {
+    try {
+        const raw = localStorage.getItem(LOG_KEY);
+        if (!raw) return;
+        const lines = JSON.parse(raw);
+        const out = document.getElementById('console-output');
+        if (!out) return;
+        out.innerHTML = lines.join('');
+        out.scrollTop = out.scrollHeight;
+    } catch (e) {}
+}
 
 function pushHistory(arr, v) { arr.push(v); if (arr.length > HISTORY_SIZE) arr.shift(); }
 function updateChart(chart, ...series) {
@@ -235,6 +280,8 @@ function tick() {
     updateChart(networkChart, history.netUp, history.netDown);
 
     refreshUi();
+    saveState();
+    if (state.uptime % 5 === 0) saveLog();
 }
 
 function startBoot() {
@@ -255,10 +302,15 @@ function startBoot() {
             clearInterval(state.bootTimer);
             state.bootTimer = null;
             state.phase = 'running';
+            saveState();
+            saveLog();
             return;
         }
         logLine(lines[state.bootStep++]);
-    }, 350);
+        saveLog();
+        saveState();
+    }, BOOT_LINE_MS);
+    saveState();
 }
 
 function stopServer(silent = false) {
@@ -285,6 +337,8 @@ function stopServer(silent = false) {
     updateChart(networkChart, history.netUp, history.netDown);
 
     refreshUi();
+    clearSavedState();
+    saveLog();
 }
 
 function serverAction(action) {
@@ -314,5 +368,70 @@ function serverAction(action) {
 }
 window.serverAction = serverAction;
 
-refreshUi();
-logLine(`Arcadia console — ${PACK.nom_pack} prêt. Cliquez sur Start pour démarrer.`);
+function restore() {
+    let raw;
+    try { raw = localStorage.getItem(STORAGE_KEY); } catch (e) { return false; }
+    if (!raw) return false;
+
+    let saved;
+    try { saved = JSON.parse(raw); } catch (e) { return false; }
+    if (!saved || saved.phase === 'stopped' || !saved.startedAt) return false;
+
+    state.phase     = saved.phase;
+    state.startedAt = saved.startedAt;
+    state.diskMib   = saved.diskMib   ?? state.diskMib;
+    state.players   = saved.players   ?? 0;
+    state.bootStep  = saved.bootStep  ?? 0;
+    state.cpu       = saved.cpu       ?? 0;
+    state.memMib    = saved.memMib    ?? 0;
+    state.netUp     = saved.netUp     ?? 0;
+    state.netDown   = saved.netDown   ?? 0;
+
+    if (saved.history) {
+        for (const k of ['cpu', 'memory', 'netUp', 'netDown']) {
+            if (Array.isArray(saved.history[k])) history[k] = saved.history[k].slice(-HISTORY_SIZE);
+        }
+    }
+
+    state.uptime = Math.max(0, Math.floor((Date.now() - state.startedAt) / 1000));
+
+    loadLog();
+
+    const lines = bootScript();
+    if (state.phase === 'starting') {
+        const expectedStep = Math.floor((Date.now() - state.startedAt) / BOOT_LINE_MS);
+        if (expectedStep >= lines.length) {
+            while (state.bootStep < lines.length) logLine(lines[state.bootStep++]);
+            state.phase = 'running';
+        } else {
+            while (state.bootStep < expectedStep) logLine(lines[state.bootStep++]);
+            state.bootTimer = setInterval(() => {
+                if (state.bootStep >= lines.length) {
+                    clearInterval(state.bootTimer);
+                    state.bootTimer = null;
+                    state.phase = 'running';
+                    saveState();
+                    saveLog();
+                    return;
+                }
+                logLine(lines[state.bootStep++]);
+                saveLog();
+                saveState();
+            }, BOOT_LINE_MS);
+        }
+    }
+
+    state.tickTimer = setInterval(tick, POLL_INTERVAL);
+
+    updateChart(cpuChart,    history.cpu);
+    updateChart(memoryChart, history.memory);
+    updateChart(networkChart, history.netUp, history.netDown);
+    refreshUi();
+    saveState();
+    return true;
+}
+
+if (!restore()) {
+    refreshUi();
+    logLine(`Arcadia console — ${PACK.nom_pack} prêt. Cliquez sur Start pour démarrer.`);
+}
